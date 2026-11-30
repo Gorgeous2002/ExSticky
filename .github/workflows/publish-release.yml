@@ -1,0 +1,20 @@
+name: Publish packaged release
+on:
+  push:
+    tags: ['v20*']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          cd "dist/$version"
+          shasum -a 256 -c SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "ExSticky $version" --generate-notes \
+            "ExSticky-$version-universal.zip" BUILD-INFO.json SHA256SUMS.txt

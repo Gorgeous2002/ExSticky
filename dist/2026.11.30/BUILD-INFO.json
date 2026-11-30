@@ -1,0 +1,15 @@
+{
+  "version": "2026.11.30",
+  "build": "2026113001",
+  "commit": "735d446d01ba9e62e96e5ee49bfd01de006c6a8d",
+  "architectures": [
+    "arm64",
+    "x86_64"
+  ],
+  "minimum_macos": "12.1",
+  "signing": "ad-hoc",
+  "notarized": false,
+  "resource_build": "Precompiled NIB/assets from template; Swift and Markdown from this checkout",
+  "xclog_sha256": "81d13ce96570c1334ee757e2b6291500ad20dbcf00aea1191f3891ab67b1b69a",
+  "swift": "Apple Swift version 6.1.2 (swiftlang-6.1.2.1.2 clang-1700.0.13.5)\nTarget: arm64-apple-macosx15.0"
+}
