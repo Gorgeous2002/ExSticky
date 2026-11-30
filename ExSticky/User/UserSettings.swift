@@ -107,10 +107,10 @@ struct ExStickySettings {
         private let default_color = ExStickyPresetColor.blue.rawValue
         var color: UInt32 {
             get {
-                if UserDefaults.standard.integer(forKey: key_color) == 0 {
+                if UserDefaults.standard.object(forKey: key_color) == nil {
                     return default_color
                 } else {
-                    return UInt32(UserDefaults.standard.integer(forKey: key_color))
+                    return UInt32(bitPattern: Int32(truncatingIfNeeded: UserDefaults.standard.integer(forKey: key_color)))
                 }
             }
             set {
@@ -123,10 +123,10 @@ struct ExStickySettings {
         private let key_customizedColor = "exsticky.appearance.customizedColor"
         var customizedColor: UInt32 {
             get {
-                if UserDefaults.standard.integer(forKey: key_customizedColor) == 0 {
+                if UserDefaults.standard.object(forKey: key_customizedColor) == nil {
                     return C.COLOR_CUSTOMIZED_DEFAULT
                 } else {
-                    return UInt32(UserDefaults.standard.integer(forKey: key_customizedColor))
+                    return UInt32(bitPattern: Int32(truncatingIfNeeded: UserDefaults.standard.integer(forKey: key_customizedColor)))
                 }
             }
             set {

@@ -393,17 +393,6 @@
         }
       }
     },
-    "default SFPro-Regular\nCheck Font Book in your Mac to get the postscript name of a specific font." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "默认 Helvetica。\n如果要替换字体，你可以在 Mac 的字体册中查找字体在信息面板标志符中显式的 PostScript 名称。"
-          }
-        }
-      }
-    },
     "Floating" : {
       "localizations" : {
         "zh-Hans" : {
@@ -476,10 +465,16 @@
     },
     "HELP_INFO" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thanks for using `ExSticky`!\n\nUsage\n\n- Pin a sticky on your desktop\n- Edit Markdown live or switch to Source\n- Temporarily store notes and formulas\n\nMenu\n\n- ⌘N New Window\n- ⌘, Open Preferences\n- ⌘? Check Help"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "帮助信息"
+            "value" : "感谢使用 `Ex便签`！\n\n用法\n\n- 在桌面创建便签\n- 实时编辑 Markdown 或切换源码\n- 临时存储文本与公式\n\n菜单\n\n- ⌘N 新建窗口\n- ⌘, 打开设置\n- ⌘? 查看帮助"
           }
         }
       }
@@ -816,6 +811,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主题"
+          }
+        }
+      }
+    },
+    "[Image]" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Image]"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[图片]"
+          }
+        }
+      }
+    },
+    "Toggle Unordered List" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toggle Unordered List"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换无序列表"
           }
         }
       }

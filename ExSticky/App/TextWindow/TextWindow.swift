@@ -42,6 +42,7 @@ class TextWindow: NSWindow {
     }
 
     private var isClosing = false
+    private var hasSavedHistory = false
 
     override func close() {
         guard !isClosing else { return }
@@ -49,22 +50,23 @@ class TextWindow: NSWindow {
         view.flushMarkdown { [weak self] in self?.saveAndClose() }
     }
 
+    func saveContentToHistory() {
+        guard !hasSavedHistory else { return }
+        let string = view.textView.string
+        guard !string.isEmpty else { return }
+        hasSavedHistory = true
+
+        var history = UserData.history
+        history.append(ExStickyHistoryItem(string))
+        if history.count > C.HISTORY_MAX_COUNT {
+            history.removeFirst(history.count - C.HISTORY_MAX_COUNT)
+        }
+        UserData.history = history
+    }
+
     private func saveAndClose() {
         XCLog(.trace)
-
-        let string = view.textView.string
-        if string != "" {
-            let c = UserData.history.count
-            if c <= C.HISTORY_MAX_COUNT {
-                UserData.history.append(ExStickyHistoryItem(string))
-            } else {
-                for _ in 0 ..< (c - C.HISTORY_MAX_COUNT) {
-                    UserData.history.removeFirst()
-                }
-                UserData.history.append(ExStickyHistoryItem(string))
-            }
-        }
-
+        saveContentToHistory()
         super.close()
     }
 

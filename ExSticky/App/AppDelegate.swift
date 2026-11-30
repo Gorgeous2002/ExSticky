@@ -8,10 +8,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_: Notification) {
         SetupMenu()
         CreateNewWindow()
+        pruneUnusedAttachments(gracePeriod: 24 * 3600)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {
         true
+    }
+
+    func applicationWillTerminate(_: Notification) {
+        XCLog(.trace)
+        for case let window as TextWindow in NSApp.windows {
+            window.saveContentToHistory()
+        }
     }
 
     // app will enter background add loss focus
@@ -75,6 +83,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         SetupMenu_History()
 
         SetupMenu_Help()
+
+        SetupMenu_Edit_MarkdownRouting()
     }
 
     // MARK: Menu > Window > New
@@ -136,6 +146,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @objc
     private func ClickMenu_History_ClearAll(_: NSMenuItem) {
         UserData.history = []
+        pruneUnusedAttachments(gracePeriod: 0)
+    }
+
+    private func pruneUnusedAttachments(gracePeriod: TimeInterval) {
+        var texts = UserData.history.map(\.content)
+        for case let window as TextWindow in NSApp.windows {
+            texts.append(window.view.textView.string)
+        }
+        DispatchQueue.global(qos: .utility).async {
+            ImageAttachmentStore.shared.pruneUnused(referencedIn: texts, gracePeriod: gracePeriod)
+        }
     }
 
     // MARK: Menu > Help
@@ -239,8 +260,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
         Menu_Edit_Move_OutdentLine.keyEquivalentModifierMask = [.control]
 
+        let Menu_Edit_Move_ToggleUnorderedList = NSMenuItem(
+            title: String(localized: "Toggle Unordered List"),
+            action: #selector(ClickMenu_Edit_Markdown_ToggleUnorderedList(_:)),
+            keyEquivalent: "l"
+        )
+        Menu_Edit_Move_ToggleUnorderedList.keyEquivalentModifierMask = [.control]
+
         let Menu_Edit_Move = NSMenuItem(title: C.MENU_TITLE_ADJUST_MOVE, action: nil, keyEquivalent: "")
         let Menu_Edit_Move_Submenu = NSMenu()
+        Menu_Edit_Move_Submenu.insertItem(Menu_Edit_Move_ToggleUnorderedList, at: 0)
+        Menu_Edit_Move_Submenu.insertItem(.separator(), at: 0)
         Menu_Edit_Move_Submenu.insertItem(Menu_Edit_Move_OutdentLine, at: 0)
         Menu_Edit_Move_Submenu.insertItem(Menu_Edit_Move_IndentLine, at: 0)
         Menu_Edit_Move_Submenu.insertItem(Menu_Edit_Move_MoveLineDown, at: 0)
@@ -281,6 +311,80 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: Menu > Edit > Markdown
+
+    private func SetupMenu_Edit_MarkdownRouting() {
+        func route(_ menu: NSMenu) {
+            for item in menu.items {
+                if item.action == Selector(("undo:")) {
+                    item.target = self
+                    item.action = #selector(ClickMenu_Edit_Undo(_:))
+                } else if item.action == Selector(("redo:")) {
+                    item.target = self
+                    item.action = #selector(ClickMenu_Edit_Redo(_:))
+                } else if item.action == #selector(NSText.paste(_:)) {
+                    item.target = self
+                    item.action = #selector(ClickMenu_Edit_Paste(_:))
+                } else if item.action == #selector(NSFontManager.addFontTrait(_:)), item.tag == 2 {
+                    item.target = self
+                    item.action = #selector(ClickMenu_Edit_Bold(_:))
+                } else if item.action == #selector(NSFontManager.addFontTrait(_:)), item.tag == 1 {
+                    item.target = self
+                    item.action = #selector(ClickMenu_Edit_Italic(_:))
+                }
+                if let submenu = item.submenu {
+                    route(submenu)
+                }
+            }
+        }
+        if let mainMenu = NSApp.mainMenu {
+            route(mainMenu)
+        }
+    }
+
+    @objc
+    private func ClickMenu_Edit_Undo(_ sender: Any) {
+        if let current_window = NSApp.keyWindow as? TextWindow, !current_window.view.isSourceMode {
+            current_window.view.editingCommand("undo") { _ in }
+        } else {
+            NSApp.sendAction(Selector(("undo:")), to: nil, from: sender)
+        }
+    }
+
+    @objc
+    private func ClickMenu_Edit_Redo(_ sender: Any) {
+        if let current_window = NSApp.keyWindow as? TextWindow, !current_window.view.isSourceMode {
+            current_window.view.editingCommand("redo") { _ in }
+        } else {
+            NSApp.sendAction(Selector(("redo:")), to: nil, from: sender)
+        }
+    }
+
+    @objc
+    private func ClickMenu_Edit_Paste(_ sender: Any) {
+        if let currentWindow = NSApp.keyWindow as? TextWindow,
+           currentWindow.view.pasteImagesFromPasteboard() {
+            return
+        }
+        NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: sender)
+    }
+
+    @objc
+    private func ClickMenu_Edit_Bold(_ sender: Any) {
+        if let current_window = NSApp.keyWindow as? TextWindow, !current_window.view.isSourceMode {
+            current_window.view.editingCommand("bold") { _ in }
+        } else {
+            NSFontManager.shared.addFontTrait(sender)
+        }
+    }
+
+    @objc
+    private func ClickMenu_Edit_Italic(_ sender: Any) {
+        if let current_window = NSApp.keyWindow as? TextWindow, !current_window.view.isSourceMode {
+            current_window.view.editingCommand("italic") { _ in }
+        } else {
+            NSFontManager.shared.addFontTrait(sender)
+        }
+    }
 
     @objc
     private func ClickMenu_Edit_Markdown_ToggleUnorderedList(_: Any) {
@@ -515,5 +619,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                                         green: previous_color.greenComponent,
                                         blue: previous_color.blueComponent,
                                         alpha: CGFloat(opacity)))
+    }
+}
+
+extension AppDelegate: NSMenuItemValidation {
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if let currentWindow = NSApp.keyWindow as? TextWindow, !currentWindow.view.isSourceMode {
+            return true
+        }
+        if menuItem.action == #selector(ClickMenu_Edit_Undo(_:)) {
+            return NSApp.keyWindow?.firstResponder?.undoManager?.canUndo ?? false
+        }
+        if menuItem.action == #selector(ClickMenu_Edit_Redo(_:)) {
+            return NSApp.keyWindow?.firstResponder?.undoManager?.canRedo ?? false
+        }
+        return true
     }
 }

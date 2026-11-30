@@ -17,8 +17,8 @@ struct ExStickyData {
         }
     }
     
-    private let key_did_open_support = "exsticky.data.times"
-    /// keep track of how many times the user opens a new window
+    private let key_did_open_support = "exsticky.data.did_open_support"
+    /// keep track of whether the user has opened the support page
     var did_open_support: Bool {
         set {
             UserDefaults.standard.set(newValue, forKey: key_did_open_support)

@@ -4,20 +4,32 @@ import WebKit
 /// Keeps Markdown as the persistence format while WebKit owns the live editing surface.
 final class MarkdownEditor: NSView, WKNavigationDelegate, WKScriptMessageHandler {
     private(set) var webView: WKWebView!
+    let attachmentStore: ImageAttachmentStore
     var onChange: ((String) -> Void)?
     var sourceProvider: (() -> String)?
+    var fontProvider: (() -> NSFont?)?
     private var ready = false
+    private var loadedEditorURL: URL?
     private var selectionBackground = "Highlight"
     private var selectionForeground = "HighlightText"
     private let errorLabel = NSTextField(wrappingLabelWithString: String(localized: "Markdown editor could not load. Switch to Source to continue editing."))
 
-    override init(frame: NSRect) {
+    init(frame: NSRect, attachmentStore: ImageAttachmentStore = .shared) {
+        self.attachmentStore = attachmentStore
         super.init(frame: frame)
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
-        webView = WKWebView(frame: .zero, configuration: configuration)
+        configuration.setURLSchemeHandler(AssetSchemeHandler(store: attachmentStore), forURLScheme: ImageAttachmentStore.scheme)
+        let stickyWebView = StickyWebView(frame: .zero, configuration: configuration, attachmentStore: attachmentStore)
+        stickyWebView.onDropImages = { [weak self] urls in
+            self?.insertImages(urls)
+        }
+        webView = stickyWebView
         // Register through a weak proxy: WKUserContentController retains its handlers.
-        configuration.userContentController.add(WeakScriptHandler(self), name: "markdownChanged")
+        let handler = WeakScriptHandler(self)
+        configuration.userContentController.add(handler, name: "markdownChanged")
+        configuration.userContentController.add(handler, name: "openLink")
+        configuration.userContentController.add(handler, name: "pasteImage")
         webView.navigationDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
         addSubview(webView)
@@ -43,6 +55,7 @@ final class MarkdownEditor: NSView, WKNavigationDelegate, WKScriptMessageHandler
             errorLabel.isHidden = false
             return
         }
+        loadedEditorURL = url
         webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
     }
 
@@ -79,9 +92,13 @@ final class MarkdownEditor: NSView, WKNavigationDelegate, WKScriptMessageHandler
 
     func updateStyle(font: NSFont?) {
         guard ready else { return }
-        webView.callAsyncJavaScript("document.body.style.fontSize = size + 'px'; document.body.style.fontFamily = family;",
-                                   arguments: ["size": font?.pointSize ?? CGFloat(UserSettings.text.size),
-                                               "family": font?.familyName ?? UserSettings.text.font], in: nil, in: .page, completionHandler: nil)
+        let resolvedFont = font ?? fontProvider?() ?? NSFont(name: UserSettings.text.font, size: CGFloat(UserSettings.text.size))
+        let size = resolvedFont?.pointSize ?? CGFloat(UserSettings.text.size)
+        let family = resolvedFont?.familyName ?? UserSettings.text.font
+        webView.callAsyncJavaScript(
+            "document.body.style.fontSize = size + 'px'; document.body.style.fontFamily = '\"' + family.replace(/[\"\\\\]/g, '\\\\$&') + '\", -apple-system, sans-serif';",
+            arguments: ["size": size, "family": family], in: nil, in: .page, completionHandler: nil
+        )
     }
 
     func command(_ name: String) {
@@ -89,15 +106,39 @@ final class MarkdownEditor: NSView, WKNavigationDelegate, WKScriptMessageHandler
         webView.callAsyncJavaScript("window.editorCommand(name)", arguments: ["name": name], in: nil, in: .page, completionHandler: nil)
     }
 
+    func insertImages(_ urls: [String]) {
+        guard ready, !urls.isEmpty else { return }
+        webView.callAsyncJavaScript("window.insertImages(urls)", arguments: ["urls": urls], in: nil, in: .page, completionHandler: nil)
+    }
+
+    func pasteMarkdownText(_ text: String) {
+        guard ready, !text.isEmpty else { return }
+        webView.callAsyncJavaScript("window.pasteMarkdownText(text)", arguments: ["text": text], in: nil, in: .page, completionHandler: nil)
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, let source = message.body as? String else { return }
-        onChange?(source)
+        guard message.frameInfo.isMainFrame else { return }
+        if message.name == "markdownChanged", let source = message.body as? String {
+            onChange?(source)
+        } else if message.name == "openLink", let raw = message.body as? String,
+                  let url = URL(string: raw),
+                  ["https", "http", "mailto"].contains(url.scheme?.lowercased() ?? "") {
+            NSWorkspace.shared.open(url)
+        } else if message.name == "pasteImage" {
+            let urls = attachmentStore.saveImages(fromPasteboard: .general)
+            if !urls.isEmpty {
+                insertImages(urls)
+            } else if let dict = message.body as? [String: Any],
+                      let fallback = dict["fallbackText"] as? String, !fallback.isEmpty {
+                pasteMarkdownText(fallback)
+            }
+        }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ready = true
         setSource(sourceProvider?() ?? "")
-        updateStyle(font: nil)
+        updateStyle(font: fontProvider?())
         applySelection()
     }
 
@@ -116,8 +157,47 @@ final class MarkdownEditor: NSView, WKNavigationDelegate, WKScriptMessageHandler
             }
             decisionHandler(.cancel)
         } else {
-            decisionHandler(navigationAction.request.url?.isFileURL == true ? .allow : .cancel)
+            let allowed = navigationAction.request.url?.standardizedFileURL == loadedEditorURL?.standardizedFileURL
+            decisionHandler(allowed ? .allow : .cancel)
         }
+    }
+}
+
+private final class StickyWebView: WKWebView {
+    private let attachmentStore: ImageAttachmentStore
+    var onDropImages: (([String]) -> Void)?
+
+    init(frame: CGRect, configuration: WKWebViewConfiguration, attachmentStore: ImageAttachmentStore) {
+        self.attachmentStore = attachmentStore
+        super.init(frame: frame, configuration: configuration)
+        registerForDraggedTypes([.fileURL, .png, .tiff])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if attachmentStore.pasteboardHasImages(sender.draggingPasteboard) {
+            return .copy
+        }
+        return super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if attachmentStore.pasteboardHasImages(sender.draggingPasteboard) {
+            return .copy
+        }
+        return super.draggingUpdated(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if attachmentStore.pasteboardHasImages(sender.draggingPasteboard) {
+            let urls = attachmentStore.saveImages(fromPasteboard: sender.draggingPasteboard)
+            if !urls.isEmpty {
+                onDropImages?(urls)
+                return true
+            }
+        }
+        return super.performDragOperation(sender)
     }
 }
 

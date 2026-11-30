@@ -146,5 +146,90 @@ struct SelectionAppearanceChecks {
             precondition(window.view.textView.selectedRanges == selection)
         }
         print("Settings fallback/relaunch, custom color/opacity refresh, multi-range focus, deselection, UTF-16 clipping, and stored text checks passed")
+
+        // Verify UTF-16 safe line editing with multi-unit emoji characters.
+        let lineView = NSTextView()
+        lineView.string = "😀第一行\n🎉第二行"
+        lineView.setSelectedRange(NSRange(location: 6, length: 0)) // start of second line (2+3+1)
+        lineView.moveLineUp()
+        precondition(lineView.string == "🎉第二行\n😀第一行", lineView.string)
+        precondition(lineView.selectedRange().location == 0)
+        lineView.moveLineDown()
+        precondition(lineView.string == "😀第一行\n🎉第二行", lineView.string)
+        lineView.indentLine()
+        precondition(lineView.string == "😀第一行\n    🎉第二行", lineView.string)
+        lineView.outdentLine()
+        precondition(lineView.string == "😀第一行\n🎉第二行", lineView.string)
+        lineView.toggleUnorderedList()
+        precondition(lineView.string == "😀第一行\n- 🎉第二行", lineView.string)
+        lineView.toggleUnorderedList()
+        precondition(lineView.string == "😀第一行\n🎉第二行", lineView.string)
+
+        // Verify UserData.did_open_support does not collide with UserData.times.
+        let prevTimes = UserDefaults.standard.object(forKey: "exsticky.data.times")
+        let prevSupport = UserDefaults.standard.object(forKey: "exsticky.data.did_open_support")
+        defer {
+            if let prevTimes = prevTimes { UserDefaults.standard.set(prevTimes, forKey: "exsticky.data.times") }
+            else { UserDefaults.standard.removeObject(forKey: "exsticky.data.times") }
+            if let prevSupport = prevSupport { UserDefaults.standard.set(prevSupport, forKey: "exsticky.data.did_open_support") }
+            else { UserDefaults.standard.removeObject(forKey: "exsticky.data.did_open_support") }
+        }
+        UserData.times = 42
+        UserData.did_open_support = false
+        precondition(UserData.times == 42 && UserData.did_open_support == false)
+        UserData.did_open_support = true
+        precondition(UserData.times == 42 && UserData.did_open_support == true)
+
+        // Verify custom color 0x000000 is preserved rather than falling back to default.
+        let prevCustom = UserDefaults.standard.object(forKey: "exsticky.appearance.customizedColor")
+        defer {
+            if let prevCustom = prevCustom { UserDefaults.standard.set(prevCustom, forKey: "exsticky.appearance.customizedColor") }
+            else { UserDefaults.standard.removeObject(forKey: "exsticky.appearance.customizedColor") }
+        }
+        UserSettings.appearence.customizedColor = 0x000000
+        precondition(UserSettings.appearence.customizedColor == 0x000000)
+
+        // Verify ImageAttachmentStore save/dedupe/validation/pasteboard priority/GC and historyMenuTitle.
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("exsticky-attach-checks-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let store = ImageAttachmentStore(directory: tempDir)
+        let imgRep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 20, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let pngBytes = imgRep.representation(using: .png, properties: [:])!
+        let saved1 = store.saveImage(data: pngBytes, preferPNG: true)!
+        let saved2 = store.saveImage(data: pngBytes, preferPNG: true)!
+        precondition(saved1 == saved2, "Identical images should deduplicate")
+        let filename = URL(string: saved1)!.lastPathComponent
+        precondition(ImageAttachmentStore.isValidFilename(filename))
+        precondition(!ImageAttachmentStore.isValidFilename("../escape.png"))
+        precondition(!ImageAttachmentStore.isValidFilename("short.png"))
+        precondition(store.loadAsset(named: filename)?.mimeType == "image/png")
+        precondition(store.loadAsset(named: "../escape.png") == nil)
+        let pb = NSPasteboard.withUniqueName()
+        pb.clearContents()
+        pb.setData(pngBytes, forType: .png)
+        precondition(store.saveImages(fromPasteboard: pb) == [saved1])
+        pb.clearContents()
+        pb.setString("plain text wins", forType: .string)
+        pb.setData(pngBytes, forType: .tiff)
+        precondition(store.saveImages(fromPasteboard: pb).isEmpty)
+        let tempImgFile = tempDir.appendingPathComponent("sample.png")
+        try! pngBytes.write(to: tempImgFile)
+        pb.clearContents()
+        pb.writeObjects([tempImgFile as NSURL])
+        pb.setString("sample.png", forType: .string)
+        precondition(store.saveImages(fromPasteboard: pb) == [saved1])
+        precondition(ImageAttachmentStore.referencedAssetNames(in: ["hello ![](\(saved1))"]) == [filename])
+        // Same-session pruning protects attachments touched in this session (e.g. active undo stacks).
+        store.pruneUnused(referencedIn: [], gracePeriod: 0)
+        precondition(store.loadAsset(named: filename) != nil, "Session-touched attachment must survive Clear All pruning")
+        // A fresh store instance (next app launch) removes unreferenced attachments.
+        let nextLaunchStore = ImageAttachmentStore(directory: tempDir)
+        nextLaunchStore.pruneUnused(referencedIn: [], gracePeriod: 0)
+        precondition(nextLaunchStore.loadAsset(named: filename) == nil)
+        let titleOnlyImg = historyMenuTitle(for: "![](\(saved1))")
+        precondition(!titleOnlyImg.contains("exsticky-asset://") && !titleOnlyImg.isEmpty, titleOnlyImg)
+        let titleAltImg = historyMenuTitle(for: "![cat](\(saved1)) note")
+        precondition(titleAltImg == "[cat] note", titleAltImg)
+        print("UTF-16 line editing, UserData key isolation, custom color persistence, and image attachment checks passed")
     }
 }

@@ -59,7 +59,11 @@ class TextView: NSView, NSTextViewDelegate {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        updateSelectionAppearance(isActive: window?.isKeyWindow ?? false)
+        let active = window?.isKeyWindow ?? false
+        updateSelectionAppearance(isActive: active)
+        if active && !isSourceMode {
+            window?.makeFirstResponder(markdownEditor.webView)
+        }
     }
 
     private var markdownEditor: MarkdownEditor!
@@ -102,6 +106,24 @@ class TextView: NSView, NSTextViewDelegate {
     func editingCommand(_ name: String, sourceAction: (NSTextView) -> Void) {
         if isSourceMode { sourceAction(textView) }
         else { markdownEditor.command(name) }
+    }
+
+    func insertImages(_ urls: [String]) {
+        guard !urls.isEmpty else { return }
+        if isSourceMode {
+            let markdown = urls.map { "![](\($0))" }.joined(separator: "\n")
+            textView.insertText(markdown, replacementRange: textView.selectedRange())
+        } else {
+            markdownEditor.insertImages(urls)
+        }
+    }
+
+    @discardableResult
+    func pasteImagesFromPasteboard(_ pasteboard: NSPasteboard = .general) -> Bool {
+        let urls = markdownEditor.attachmentStore.saveImages(fromPasteboard: pasteboard)
+        guard !urls.isEmpty else { return false }
+        insertImages(urls)
+        return true
     }
 
     // MARK: - View
@@ -148,6 +170,7 @@ class TextView: NSView, NSTextViewDelegate {
         textView.isAutomaticDashSubstitutionEnabled = false
         markdownEditor = MarkdownEditor(frame: .zero)
         markdownEditor.sourceProvider = { [weak self] in self?.textView.string ?? "" }
+        markdownEditor.fontProvider = { [weak self] in self?.textView.font }
         markdownEditor.onChange = { [weak self] source in
             guard let self = self else { return }
             // Never store rendered HTML in history. Source mode starts a fresh undo session

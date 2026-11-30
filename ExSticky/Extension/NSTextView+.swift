@@ -1,175 +1,79 @@
 import Cocoa
 
 extension NSTextView {
+    private func currentLineBounds() -> (nsString: NSString, cursor: Int, start: Int, contentsEnd: Int, end: Int)? {
+        guard let selection = self.selectedRanges.first?.rangeValue else { return nil }
+        let nsString = self.string as NSString
+        let cursor = min(selection.location, nsString.length)
+        var start = 0
+        var end = 0
+        var contentsEnd = 0
+        nsString.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: cursor, length: 0))
+        return (nsString, cursor, start, contentsEnd, end)
+    }
+
     func moveLineUp() {
-        let old_cursor_position = self.selectedRanges.first!.rangeValue.location
-        let old_string = self.string
+        guard let line = currentLineBounds(), line.start > 0 else { return }
+        var prevStart = 0
+        var prevEnd = 0
+        var prevContentsEnd = 0
+        line.nsString.getLineStart(&prevStart, end: &prevEnd, contentsEnd: &prevContentsEnd,
+                                   for: NSRange(location: line.start - 1, length: 0))
 
-        let lines = old_string.components(separatedBy: .newlines)
+        let prevContent = line.nsString.substring(with: NSRange(location: prevStart, length: prevContentsEnd - prevStart))
+        let lineBreak = line.nsString.substring(with: NSRange(location: prevContentsEnd, length: prevEnd - prevContentsEnd))
+        let currContent = line.nsString.substring(with: NSRange(location: line.start, length: line.contentsEnd - line.start))
 
-        var current_line_num = 0
-        var line_end_position = 0
-        for i in 0 ..< lines.count {
-            line_end_position += lines[i].count
-            if old_cursor_position <= line_end_position {
-                current_line_num = i
-                break
-            }
-            line_end_position += 1 // add \n
-        }
-
-        if current_line_num < lines.count, current_line_num > 0 { // not consider first line
-            let current_line_string = lines[current_line_num]
-            let previous_line_num = current_line_num - 1
-            let previous_line_string = lines[previous_line_num]
-            // exchange two lines
-            self.insertText(current_line_string + "\n" + previous_line_string,
-                            replacementRange: NSRange(
-                                location: line_end_position - current_line_string.count - 1 - previous_line_string.count,
-                                length: previous_line_string.count + 1 + current_line_string.count
-                            ))
-            // reset position of cusor
-            self.setSelectedRange(NSRange(
-                location: old_cursor_position - previous_line_string.count - 1,
-                length: 0
-            ))
-        }
+        self.insertText(currContent + lineBreak + prevContent,
+                        replacementRange: NSRange(location: prevStart, length: line.contentsEnd - prevStart))
+        let offset = line.cursor - line.start
+        self.setSelectedRange(NSRange(location: prevStart + offset, length: 0))
     }
 
     func moveLineDown() {
-        let old_cursor_position = self.selectedRanges.first!.rangeValue.location
-        let old_string = self.string
+        guard let line = currentLineBounds(), line.end > line.contentsEnd else { return }
+        var nextStart = 0
+        var nextEnd = 0
+        var nextContentsEnd = 0
+        line.nsString.getLineStart(&nextStart, end: &nextEnd, contentsEnd: &nextContentsEnd,
+                                   for: NSRange(location: line.end, length: 0))
 
-        let lines = old_string.components(separatedBy: .newlines)
+        let currContent = line.nsString.substring(with: NSRange(location: line.start, length: line.contentsEnd - line.start))
+        let lineBreak = line.nsString.substring(with: NSRange(location: line.contentsEnd, length: line.end - line.contentsEnd))
+        let nextContent = line.nsString.substring(with: NSRange(location: nextStart, length: nextContentsEnd - nextStart))
 
-        var current_line_num = 0
-        var line_end_position = 0
-        for i in 0 ..< lines.count {
-            line_end_position += lines[i].count
-            if old_cursor_position <= line_end_position {
-                current_line_num = i
-                break
-            }
-            line_end_position += 1 // add \n
-        }
-        // exchange two lines
-        if current_line_num < lines.count - 1, current_line_num >= 0 { // not consider last line
-            let current_line_string = lines[current_line_num]
-            let next_line_num = current_line_num + 1
-            let next_line_string = lines[next_line_num]
-            self.insertText(next_line_string + "\n" + current_line_string,
-                            replacementRange: NSRange(
-                                location: line_end_position - current_line_string.count,
-                                length: next_line_string.count + 1 + current_line_string.count
-                            ))
-            // reset position of cusor
-            self.setSelectedRange(NSRange(
-                location: old_cursor_position + next_line_string.count + 1,
-                length: 0
-            ))
-        }
+        self.insertText(nextContent + lineBreak + currContent,
+                        replacementRange: NSRange(location: line.start, length: nextContentsEnd - line.start))
+        let offset = line.cursor - line.start
+        self.setSelectedRange(NSRange(
+            location: line.start + (nextContentsEnd - nextStart) + (line.end - line.contentsEnd) + offset,
+            length: 0
+        ))
     }
 
     func indentLine() {
-        let old_cursor_position = self.selectedRanges.first!.rangeValue.location
-        let old_string = self.string
-
-        let lines = old_string.components(separatedBy: .newlines)
-
-        var current_line_num = 0
-        var line_end_position = 0
-        for i in 0 ..< lines.count {
-            line_end_position += lines[i].count
-            if old_cursor_position <= line_end_position {
-                current_line_num = i
-                break
-            }
-            line_end_position += 1 // add \n
-        }
-        let current_line_string = lines[current_line_num]
-
+        guard let line = currentLineBounds() else { return }
         // insert 4 spaces at start of line
-        self.insertText("    ",
-                        replacementRange: NSRange(
-                            location: line_end_position - current_line_string.count,
-                            length: 0
-                        ))
+        self.insertText("    ", replacementRange: NSRange(location: line.start, length: 0))
     }
 
     func outdentLine() {
-        let old_cursor_position = self.selectedRanges.first!.rangeValue.location
-        let old_string = self.string
-
-        let lines = old_string.components(separatedBy: .newlines)
-
-        var current_line_num = 0
-        var line_end_position = 0
-        for i in 0 ..< lines.count {
-            line_end_position += lines[i].count
-            if old_cursor_position <= line_end_position {
-                current_line_num = i
-                break
-            }
-            line_end_position += 1 // add \n
-        }
-        let current_line_string = lines[current_line_num]
-
-        // insert 4 spaces at start of line
-        if current_line_string.count >= 4 {
-            if current_line_string[current_line_string.index(current_line_string.startIndex, offsetBy: 0)] == " ",
-               current_line_string[current_line_string.index(current_line_string.startIndex, offsetBy: 1)] == " ",
-               current_line_string[current_line_string.index(current_line_string.startIndex, offsetBy: 2)] == " ",
-               current_line_string[current_line_string.index(current_line_string.startIndex, offsetBy: 3)] == " " {
-                self.insertText("",
-                                replacementRange: NSRange(
-                                    location: line_end_position - current_line_string.count,
-                                    length: 4
-                                ))
-            }
+        guard let line = currentLineBounds() else { return }
+        let lineContent = line.nsString.substring(with: NSRange(location: line.start, length: line.contentsEnd - line.start))
+        if lineContent.hasPrefix("    ") {
+            self.insertText("", replacementRange: NSRange(location: line.start, length: 4))
         }
     }
 
     func toggleUnorderedList() {
-        let old_cursor_position = self.selectedRanges.first!.rangeValue.location
-        let old_string = self.string
-
-        let lines = old_string.components(separatedBy: .newlines)
-
-        var current_line_num = 0
-        var line_end_position = 0
-        for i in 0 ..< lines.count {
-            line_end_position += lines[i].count
-            if old_cursor_position <= line_end_position {
-                current_line_num = i
-                break
-            }
-            line_end_position += 1 // add \n
-        }
-        let current_line_string = lines[current_line_num]
-
-        if current_line_string.count < 2 {
-            self.insertText("- ",
-                            replacementRange: NSRange(
-                                location: line_end_position - current_line_string.count,
-                                length: 0
-                            ))
+        guard let line = currentLineBounds() else { return }
+        let lineContent = line.nsString.substring(with: NSRange(location: line.start, length: line.contentsEnd - line.start))
+        if lineContent.hasPrefix("- ") || lineContent.hasPrefix("* ") {
+            // delete unordered list
+            self.insertText("", replacementRange: NSRange(location: line.start, length: 2))
         } else {
-            if current_line_string[current_line_string.index(current_line_string.startIndex, offsetBy: 0)] == "-" || current_line_string[current_line_string.index(current_line_string.startIndex, offsetBy: 0)] == "*",
-               current_line_string[current_line_string.index(current_line_string.startIndex, offsetBy: 1)] == " " {
-                // delete unordered list
-                self.insertText("",
-                                replacementRange: NSRange(
-                                    location: line_end_position - current_line_string.count,
-                                    length: 2
-                                ))
-            } else {
-                // add unordered list
-                self.insertText("- ",
-                                replacementRange: NSRange(
-                                    location: line_end_position - current_line_string.count,
-                                    length: 0
-                                ))
-            }
+            // add unordered list
+            self.insertText("- ", replacementRange: NSRange(location: line.start, length: 0))
         }
     }
 }

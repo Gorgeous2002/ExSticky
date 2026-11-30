@@ -10,11 +10,68 @@ li > p { margin: 0; }
 h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 0.8em 0 0.4em; }
 h1 { font-size: 1.6em; } h2 { font-size: 1.35em; } h3 { font-size: 1.15em; }
 blockquote { border-left: 3px solid GrayText; padding-left: 0.7em; margin-left: 0; }
+hr { border: none; border-top: 1px solid GrayText; opacity: 0.5; margin: 0.6em 0; }
 pre, code { background: rgb(128 128 128 / 15%); border-radius: 4px; }
 code { font-size: 0.85em; padding: 0.1em 0.2em; }
 pre { padding: 0.6em; overflow: auto; } pre code { padding: 0; background: none; }
 table { border-collapse: collapse; display: block; overflow-x: auto; }
-th, td { border: 1px solid GrayText; padding: 0.25em 0.5em; }
+th, td { border: 1px solid GrayText; padding: 0.25em 0.5em; min-width: 2.5em; }
+th { font-weight: 600; background: rgb(128 128 128 / 12%); }
+.ProseMirror li.task-item {
+    list-style: none;
+    margin-left: -1.28em;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.44em;
+}
+.ProseMirror li.task-item + li.task-item,
+.ProseMirror li.task-item > .task-content > ul,
+.ProseMirror li.task-item > .task-content > ol { margin-top: 0.16em; }
+.ProseMirror li.task-item > .task-checkbox {
+    -webkit-appearance: none;
+    appearance: none;
+    font-size: inherit;
+    position: relative;
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    width: 0.84em;
+    height: 0.84em;
+    margin: 0.205em 0 0;
+    padding: 0;
+    border: max(1.25px, 0.085em) solid currentColor;
+    border-radius: 0.24em;
+    background: transparent;
+    color: inherit;
+    opacity: 0.46;
+    cursor: pointer;
+    transition: opacity 0.12s ease, background-color 0.12s ease, transform 0.1s ease;
+}
+.ProseMirror li.task-item > .task-checkbox:hover {
+    opacity: 0.78;
+    background: rgb(128 128 128 / 14%);
+}
+.ProseMirror li.task-item > .task-checkbox:active { transform: scale(0.92); }
+.ProseMirror li.task-item > .task-checkbox:checked {
+    opacity: 0.82;
+    background: currentColor;
+    border-color: currentColor;
+}
+.ProseMirror li.task-item > .task-checkbox:checked::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 44%;
+    width: 0.24em;
+    height: 0.44em;
+    border-right: max(1.5px, 0.115em) solid Canvas;
+    border-bottom: max(1.5px, 0.115em) solid Canvas;
+    border-radius: 0 0 1px 0;
+    transform: translate(-50%, -50%) rotate(42deg);
+    box-sizing: border-box;
+}
+.ProseMirror li.task-item > .task-content { flex: 1 1 auto; min-width: 0; }
+.ProseMirror li.task-item > .task-content > p:first-child { transition: opacity 0.15s ease; }
+.ProseMirror li.task-item[data-checked="true"] > .task-content > p:first-child { text-decoration: line-through; opacity: 0.56; }
 a { color: LinkText; } .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.2em 0; }
 /* Ordered list markers follow structural depth, independent of source numbers. */
 .ProseMirror ol { list-style-type: none; list-style-position: inside; padding: 0; margin: 0; }
@@ -36,6 +93,28 @@ a { color: LinkText; } .katex-display { overflow-x: auto; overflow-y: hidden; pa
 .ProseMirror li { position: relative; }
 .ProseMirror-selectednode { outline: 2px solid Highlight; }
 .ProseMirror .math-node { cursor: text; white-space: normal; }
+.ProseMirror .sticky-image {
+    display: inline-block;
+    max-width: 100%;
+    margin: 0.3em 0;
+    line-height: 0;
+    border-radius: 6px;
+    vertical-align: middle;
+}
+.ProseMirror .sticky-image img {
+    display: block;
+    max-width: 100%;
+    max-height: 320px;
+    width: auto;
+    height: auto;
+    border-radius: 6px;
+    object-fit: contain;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 16%);
+}
+.ProseMirror .sticky-image.ProseMirror-selectednode {
+    outline: 2px solid var(--selection-background, Highlight);
+    outline-offset: 2px;
+}
 #math-editor { position: fixed; inset: auto 8px 8px; background: Canvas; color: CanvasText; padding: 10px; border: 1px solid GrayText; border-radius: 8px; box-shadow: 0 4px 20px #0003; z-index: 2; }
 #math-source { box-sizing: border-box; width: 100%; font: 14px monospace; }
 #math-preview { max-height: 160px; overflow: auto; margin: 8px 0; }

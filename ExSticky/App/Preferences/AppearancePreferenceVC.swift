@@ -10,7 +10,7 @@ class AppearancePreferenceVC: NSHostingController<AppearancePreferenceView> {
 
 struct AppearancePreferenceView: View {
     @State var currentColorTheme: ExStickyColorTheme = UserSettings.appearence.color_theme
-    @State var presetColor = ExStickyPresetColor(rawValue: UserSettings.appearence.customizedColor) ?? .blue
+    @State var presetColor = ExStickyPresetColor(rawValue: UserSettings.appearence.color) ?? .blue
     @State var isUsingCustomizedColor: Bool = UserSettings.appearence.openCustomizedColor
     @State var customizedColorHex = "\(UserSettings.appearence.customizedColor)".uint322hex
 
@@ -51,7 +51,7 @@ struct AppearancePreferenceView: View {
                             XCLog(.error, "cannot convert")
                         }
                     }
-                    Text("\(String(localized: "min")) \(Int(C.TEXT_WINDOW_WIDTH_MIN))x\(Int(C.TEXT_WINDOW_HEIGHT_MIN))  \(String(localized: "max")) \(Int(NSScreen.main!.frame.width))x\(Int(NSScreen.main!.frame.height))  \(String(localized: "default")) \(Int(C.TEXT_WINDOW_WIDTH_DEFAULT))x\(Int(C.TEXT_WINDOW_HEIGHT_DEFAULT))")
+                    Text("\(String(localized: "min")) \(Int(C.TEXT_WINDOW_WIDTH_MIN))x\(Int(C.TEXT_WINDOW_HEIGHT_MIN))  \(String(localized: "max")) \(Int((NSScreen.main ?? NSScreen.screens.first)?.frame.width ?? 1920))x\(Int((NSScreen.main ?? NSScreen.screens.first)?.frame.height ?? 1080))  \(String(localized: "default")) \(Int(C.TEXT_WINDOW_WIDTH_DEFAULT))x\(Int(C.TEXT_WINDOW_HEIGHT_DEFAULT))")
                         .foregroundColor(Color.gray)
                         .font(.system(.callout))
                 }
@@ -126,12 +126,15 @@ struct AppearancePreferenceView: View {
 
                         Toggle(String(localized: "Use customized color"),
                                isOn: $isUsingCustomizedColor)
+                            .onChange(of: isUsingCustomizedColor) { newValue in
+                                UserSettings.appearence.openCustomizedColor = newValue
+                            }
 
                         TextField(String(localized: "Customization"),
                                   text: $customizedColorHex,
                                   onCommit: {
                                       if let value = customizedColorHex.hex2uint32 {
-                                          UserSettings.appearence.color = value
+                                          UserSettings.appearence.customizedColor = value
                                       } else {
                                           alertMessage = String(localized: "please input correct integer") // "please input correct float"
                                           presentAlert = true

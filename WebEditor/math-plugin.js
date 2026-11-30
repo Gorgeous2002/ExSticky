@@ -14,7 +14,7 @@ export default function mathPlugin(md) {
         const rest = state.src.slice(start);
         const open = ['$$', '$'].find(d => rest.startsWith(d));
         if (!open) return false;
-        const close = open === '\\(' ? '\\)' : open === '\\[' ? '\\]' : open;
+        const close = open;
         const begin = start + open.length;
         if (open === '$' && /\s/.test(state.src[begin] || ' ')) return false;
         const end = closing(state.src, close, begin);
@@ -24,17 +24,16 @@ export default function mathPlugin(md) {
         if (!silent) {
             const token = state.push('math_inline', '', 0);
             token.content = state.src.slice(begin, end);
-            token.block = open === '$$' || open === '\\[';
+            token.block = open === '$$';
         }
         state.pos = end + close.length;
         return true;
     });
     md.block.ruler.before('fence', 'math_block', function (state, start, end, silent) {
         const first = state.src.slice(state.bMarks[start] + state.tShift[start], state.eMarks[start]).trim();
-        const open = first.startsWith('$$') ? '$$' : null;
-        if (!open) return false;
-        const close = open === '$$' ? '$$' : '\\]';
-        let content = first.slice(open.length);
+        if (!first.startsWith('$$')) return false;
+        const close = '$$';
+        let content = first.slice(2);
         let line = start;
         let index = closing(content, close, 0);
         while (index < 0 && ++line < end) {
