@@ -1,0 +1,3 @@
+- 修复便签段落末尾按 Shift+Return 后，切换源码导致换行丢失的问题。
+- 保留 Markdown 表格中行内代码的首尾空格，改进表格中连续竖线和公式的保存。
+- 下载通用 ZIP，解压后打开 ExSticky.app。支持 Intel 与 Apple Silicon，最低 macOS 12.1。本包使用 ad-hoc 签名，未经 Apple 公证。
