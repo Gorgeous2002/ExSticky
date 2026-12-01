@@ -8,6 +8,7 @@ for (const key of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Mu
 }
 dom.window.Range.prototype.getClientRects = () => [];
 dom.window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0, top: 0, bottom: 0 });
+document.elementFromPoint = () => null;
 global.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
 global.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
 const built = esbuild.buildSync({ entryPoints: [__dirname + '/editor.js'], bundle: true, platform: 'node', format: 'cjs', write: false });
@@ -30,11 +31,13 @@ for (const source of fixtures) {
 let changes = [];
 let openedLinks = [];
 let pasteImagePayloads = [];
+let previewImagePayloads = [];
 window.webkit = {
     messageHandlers: {
         markdownChanged: { postMessage: s => changes.push(s) },
         openLink: { postMessage: href => openedLinks.push(href) },
-        pasteImage: { postMessage: payload => pasteImagePayloads.push(payload) }
+        pasteImage: { postMessage: payload => pasteImagePayloads.push(payload) },
+        previewImage: { postMessage: payload => previewImagePayloads.push(payload) }
     }
 };
 const view = createEditor(document.getElementById('host'));
@@ -284,15 +287,45 @@ view.someProp('handlePaste', f => f(view, { clipboardData: { getData: () => '# h
 assert.ok(!view.state.doc.textContent.includes('\uE000'));
 // Safe local asset images render as <img> and round-trip; untrusted URLs stay placeholders and are rejected by insertImages.
 const validAsset = 'exsticky-asset://attachments/0123456789abcdef0123456789abcdef.png';
+const validAsset2 = 'exsticky-asset://attachments/fedcba9876543210fedcba9876543210.jpg';
 window.setMarkdown('');
 window.insertImages([validAsset, 'https://evil.example/a.png', 'exsticky-asset://attachments/../secret.png']);
 assert.equal(serializer.serialize(view.state.doc), `![](${validAsset})`);
 assert.equal(document.querySelectorAll('.sticky-image img').length, 1);
 assert.equal(document.querySelector('.sticky-image img').getAttribute('src'), validAsset);
 assert.deepEqual(parser.parse(serializer.serialize(view.state.doc)).toJSON(), view.state.doc.toJSON());
+// Single-clicking a pasted image posts to previewImage; drag selection and modifier clicks do not.
+previewImagePayloads.length = 0;
+const renderedImg = document.querySelector('.sticky-image img');
+renderedImg.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 20, clientY: 20 }));
+renderedImg.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0, clientX: 21, clientY: 20 }));
+assert.equal(previewImagePayloads.length, 1);
+assert.deepEqual(previewImagePayloads[0], { src: validAsset, alt: '', images: [validAsset], index: 0 });
+// Dragging across the image (> 5px) should not open preview.
+renderedImg.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+renderedImg.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0, clientX: 40, clientY: 10 }));
+assert.equal(previewImagePayloads.length, 1);
+// Shift/Cmd-click should not open preview.
+renderedImg.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0, shiftKey: true }));
+renderedImg.dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0, metaKey: true }));
+assert.equal(previewImagePayloads.length, 1);
+// Multiple pasted images report ordered gallery list and accurate clicked index.
+window.setMarkdown(`![first](${validAsset})\n\n![second](${validAsset2})`);
+const renderedImgs = document.querySelectorAll('.sticky-image img');
+assert.equal(renderedImgs.length, 2);
+renderedImgs[1].dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0 }));
+assert.equal(previewImagePayloads.length, 2);
+assert.deepEqual(previewImagePayloads[1], {
+    src: validAsset2,
+    alt: 'second',
+    images: [validAsset, validAsset2],
+    index: 1
+});
 window.setMarkdown('![remote](https://example.com/pic.png)');
 assert.equal(document.querySelectorAll('.sticky-image img').length, 0);
 assert.equal(document.querySelectorAll('.image-placeholder').length, 1);
+document.querySelector('.image-placeholder').dispatchEvent(new window.MouseEvent('click', { bubbles: true, button: 0 }));
+assert.equal(previewImagePayloads.length, 2);
 // Mixed clipboard (text + image preview) forwards fallbackText to native bridge and falls back cleanly when no image is saved.
 window.setMarkdown('');
 const prevPasteCalls = pasteImagePayloads.length;

@@ -590,7 +590,19 @@ export function plugins() {
     ];
 }
 
-function imageView(node) {
+function collectSafeImageUrls(doc, targetPos) {
+    const images = [];
+    let index = -1;
+    doc.descendants((node, pos) => {
+        if (node.type === schema.nodes.image && isSafeAssetUrl(node.attrs.src)) {
+            if (typeof targetPos === 'number' && pos === targetPos) index = images.length;
+            images.push(node.attrs.src);
+        }
+    });
+    return { images, index };
+}
+
+function imageView(node, view, getPos) {
     if (!isSafeAssetUrl(node.attrs.src)) {
         const span = document.createElement('span');
         span.className = 'image-placeholder';
@@ -603,9 +615,40 @@ function imageView(node) {
     const img = document.createElement('img');
     img.src = node.attrs.src;
     img.alt = node.attrs.alt || '';
+    img.title = (typeof navigator !== 'undefined' && navigator.language?.startsWith('zh')) ? '单击放大查看' : 'Click to zoom';
     img.draggable = false;
     wrap.append(img);
-    return { dom: wrap };
+
+    let pointerDown = null;
+    wrap.addEventListener('mousedown', event => {
+        pointerDown = event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
+    });
+    wrap.addEventListener('click', event => {
+        const down = pointerDown;
+        pointerDown = null;
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (down && Math.hypot(event.clientX - down.x, event.clientY - down.y) > 5) return;
+        if (!window.webkit?.messageHandlers?.previewImage) return;
+        const pos = typeof getPos === 'function' ? getPos() : null;
+        const { images, index } = collectSafeImageUrls(view.state.doc, pos);
+        const resolvedIndex = index >= 0 ? index : Math.max(0, images.indexOf(node.attrs.src));
+        event.preventDefault();
+        window.webkit.messageHandlers.previewImage.postMessage({
+            src: node.attrs.src,
+            alt: node.attrs.alt || '',
+            images: images.length ? images : [node.attrs.src],
+            index: resolvedIndex
+        });
+    });
+
+    return {
+        dom: wrap,
+        stopEvent(event) {
+            return event.type === 'click'
+                && event.button === 0
+                && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+        }
+    };
 }
 
 function listItemView(node, view, getPos) {

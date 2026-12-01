@@ -47,10 +47,17 @@ class TextWindow: NSWindow {
     override func close() {
         guard !isClosing else { return }
         isClosing = true
-        view.flushMarkdown { [weak self] in self?.saveAndClose() }
+        saveContentToHistory { [weak self] in self?.finishClosing() }
     }
 
-    func saveContentToHistory() {
+    func saveContentToHistory(completion: @escaping () -> Void) {
+        view.flushMarkdown {
+            self.appendHistoryIfNeeded()
+            completion()
+        }
+    }
+
+    private func appendHistoryIfNeeded() {
         guard !hasSavedHistory else { return }
         let string = view.textView.string
         guard !string.isEmpty else { return }
@@ -64,9 +71,9 @@ class TextWindow: NSWindow {
         UserData.history = history
     }
 
-    private func saveAndClose() {
+    private func finishClosing() {
         XCLog(.trace)
-        saveContentToHistory()
+        ImagePreviewController.shared.closeIfOwned(by: self)
         super.close()
     }
 

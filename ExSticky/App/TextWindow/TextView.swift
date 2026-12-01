@@ -119,11 +119,17 @@ class TextView: NSView, NSTextViewDelegate {
     }
 
     @discardableResult
-    func pasteImagesFromPasteboard(_ pasteboard: NSPasteboard = .general) -> Bool {
+    func handlePasteFromPasteboard(_ pasteboard: NSPasteboard = .general) -> Bool {
         let urls = markdownEditor.attachmentStore.saveImages(fromPasteboard: pasteboard)
-        guard !urls.isEmpty else { return false }
-        insertImages(urls)
-        return true
+        if !urls.isEmpty {
+            insertImages(urls)
+            return true
+        }
+        if !isSourceMode, !markdownEditor.ready, let text = pasteboard.string(forType: .string), !text.isEmpty {
+            markdownEditor.pasteMarkdownText(text)
+            return true
+        }
+        return false
     }
 
     // MARK: - View
@@ -172,7 +178,7 @@ class TextView: NSView, NSTextViewDelegate {
         markdownEditor.sourceProvider = { [weak self] in self?.textView.string ?? "" }
         markdownEditor.fontProvider = { [weak self] in self?.textView.font }
         markdownEditor.onChange = { [weak self] source in
-            guard let self = self else { return }
+            guard let self = self, !self.isSourceMode else { return }
             // Never store rendered HTML in history. Source mode starts a fresh undo session
             // after rich edits, so stale native undo records cannot overwrite them.
             if self.textView.string != source {

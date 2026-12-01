@@ -6,10 +6,27 @@ final class MarkdownEditor: NSView, WKNavigationDelegate, WKScriptMessageHandler
     private(set) var webView: WKWebView!
     let attachmentStore: ImageAttachmentStore
     var onChange: ((String) -> Void)?
+    var onPreviewImage: ((_ assetURL: String, _ allAssetURLs: [String], _ index: Int?) -> Void)?
     var sourceProvider: (() -> String)?
     var fontProvider: (() -> NSFont?)?
-    private var ready = false
+    private(set) var ready = false
+    private var isLoadingEditor = false
+    private var waitingForSource: [(String) -> Void] = []
+    private var navigation: WKNavigation?
     private var loadedEditorURL: URL?
+    private enum Paste {
+        case images([String])
+        case text(String)
+
+        var markdown: String {
+            switch self {
+            case .images(let urls): return urls.map { "![](\($0))" }.joined(separator: "\n")
+            case .text(let text): return text
+            }
+        }
+    }
+    private var pendingPastes: [Paste] = []
+    private var initialSource: String?
     private var selectionBackground = "Highlight"
     private var selectionForeground = "HighlightText"
     private let errorLabel = NSTextField(wrappingLabelWithString: String(localized: "Markdown editor could not load. Switch to Source to continue editing."))
@@ -30,6 +47,7 @@ final class MarkdownEditor: NSView, WKNavigationDelegate, WKScriptMessageHandler
         configuration.userContentController.add(handler, name: "markdownChanged")
         configuration.userContentController.add(handler, name: "openLink")
         configuration.userContentController.add(handler, name: "pasteImage")
+        configuration.userContentController.add(handler, name: "previewImage")
         webView.navigationDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
         addSubview(webView)
@@ -52,22 +70,43 @@ final class MarkdownEditor: NSView, WKNavigationDelegate, WKScriptMessageHandler
 
     func load() {
         guard let url = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "Markdown") else {
-            errorLabel.isHidden = false
+            loadingFailed()
             return
         }
+        isLoadingEditor = true
         loadedEditorURL = url
-        webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        navigation = webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
     }
 
     func setSource(_ source: String) {
-        guard ready else { return }
+        guard ready else {
+            initialSource = source
+            pendingPastes.removeAll()
+            return
+        }
         webView.callAsyncJavaScript("window.setMarkdown(source)", arguments: ["source": source], in: nil, in: .page) { [weak self] result in
             if case .failure = result { self?.errorLabel.isHidden = false }
         }
     }
 
     func currentSource(_ completion: @escaping (String) -> Void) {
-        guard ready else { completion(sourceProvider?() ?? ""); return }
+        guard ready else {
+            if isLoadingEditor && !pendingPastes.isEmpty {
+                waitingForSource.append(completion)
+                return
+            }
+            var source = initialSource ?? sourceProvider?() ?? ""
+            if !pendingPastes.isEmpty {
+                let additions = pendingPastes.map(\.markdown).joined(separator: "\n")
+                source = source.isEmpty ? additions : source + "\n" + additions
+                // Commit once so a second save, mode switch or reload sees the same text.
+                initialSource = source
+                pendingPastes.removeAll()
+                onChange?(source)
+            }
+            completion(source)
+            return
+        }
         webView.callAsyncJavaScript("return window.getMarkdown()", arguments: [:], in: nil, in: .page) { [weak self] result in
             if case .success(let value) = result, let source = value as? String { completion(source) }
             else { completion(self?.sourceProvider?() ?? "") }
@@ -107,12 +146,20 @@ final class MarkdownEditor: NSView, WKNavigationDelegate, WKScriptMessageHandler
     }
 
     func insertImages(_ urls: [String]) {
-        guard ready, !urls.isEmpty else { return }
+        guard !urls.isEmpty else { return }
+        guard ready else {
+            pendingPastes.append(.images(urls))
+            return
+        }
         webView.callAsyncJavaScript("window.insertImages(urls)", arguments: ["urls": urls], in: nil, in: .page, completionHandler: nil)
     }
 
     func pasteMarkdownText(_ text: String) {
-        guard ready, !text.isEmpty else { return }
+        guard !text.isEmpty else { return }
+        guard ready else {
+            pendingPastes.append(.text(text))
+            return
+        }
         webView.callAsyncJavaScript("window.pasteMarkdownText(text)", arguments: ["text": text], in: nil, in: .page, completionHandler: nil)
     }
 
@@ -132,18 +179,93 @@ final class MarkdownEditor: NSView, WKNavigationDelegate, WKScriptMessageHandler
                       let fallback = dict["fallbackText"] as? String, !fallback.isEmpty {
                 pasteMarkdownText(fallback)
             }
+        } else if message.name == "previewImage" {
+            let src: String?
+            let images: [String]
+            let index: Int?
+            if let dict = message.body as? [String: Any] {
+                src = dict["src"] as? String
+                images = (dict["images"] as? [String]) ?? []
+                index = (dict["index"] as? NSNumber)?.intValue
+            } else if let raw = message.body as? String {
+                src = raw
+                images = [raw]
+                index = 0
+            } else {
+                src = nil
+                images = []
+                index = nil
+            }
+            guard let assetURL = src,
+                  ImageAttachmentStore.filename(fromAssetURL: assetURL) != nil else {
+                return
+            }
+            if let onPreviewImage = onPreviewImage {
+                onPreviewImage(assetURL, images, index)
+            } else {
+                ImagePreviewController.shared.show(
+                    assetURL: assetURL,
+                    allAssetURLs: images,
+                    initialIndex: index,
+                    attachmentStore: attachmentStore,
+                    sourceWindow: window
+                )
+            }
         }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard self.navigation === navigation else { return }
+        // A finished HTML navigation does not guarantee that its bundled editor loaded.
+        webView.evaluateJavaScript("typeof window.getMarkdown === 'function'") { [weak self] value, _ in
+            guard let self = self, self.navigation === navigation else { return }
+            guard value as? Bool == true else {
+                self.loadingFailed()
+                return
+            }
+            self.startEditing()
+        }
+    }
+
+    private func startEditing() {
+        errorLabel.isHidden = true
+        isLoadingEditor = false
         ready = true
-        setSource(sourceProvider?() ?? "")
+        // Submit initialization and every pending edit in the same main-thread turn.
+        // WebKit receives them before a subsequent getMarkdown (including during quit).
+        setSource(initialSource ?? sourceProvider?() ?? "")
+        initialSource = nil
+        for paste in pendingPastes {
+            switch paste {
+            case .images(let urls): insertImages(urls)
+            case .text(let text): pasteMarkdownText(text)
+            }
+        }
+        pendingPastes.removeAll()
+        finishSourceReads()
         updateStyle(font: fontProvider?())
         applySelection()
     }
 
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { errorLabel.isHidden = false }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { errorLabel.isHidden = false }
+    private func finishSourceReads() {
+        let readers = waitingForSource
+        waitingForSource.removeAll()
+        for reader in readers { currentSource(reader) }
+    }
+
+    private func loadingFailed() {
+        ready = false
+        isLoadingEditor = false
+        errorLabel.isHidden = false
+        finishSourceReads()
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if self.navigation === navigation { loadingFailed() }
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if self.navigation === navigation { loadingFailed() }
+    }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         ready = false
         load()

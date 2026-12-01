@@ -15,11 +15,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
-    func applicationWillTerminate(_: Notification) {
-        XCLog(.trace)
-        for case let window as TextWindow in NSApp.windows {
-            window.saveContentToHistory()
+    private var isSavingForQuit = false
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if isSavingForQuit { return .terminateLater }
+        let notes = sender.windows.compactMap { $0 as? TextWindow }
+        guard !notes.isEmpty else { return .terminateNow }
+
+        isSavingForQuit = true
+        let saves = DispatchGroup()
+        for note in notes {
+            saves.enter()
+            note.saveContentToHistory { saves.leave() }
         }
+        saves.notify(queue: .main) {
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     // app will enter background add loss focus
@@ -362,7 +374,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @objc
     private func ClickMenu_Edit_Paste(_ sender: Any) {
         if let currentWindow = NSApp.keyWindow as? TextWindow,
-           currentWindow.view.pasteImagesFromPasteboard() {
+           currentWindow.view.handlePasteFromPasteboard() {
             return
         }
         NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: sender)

@@ -110,6 +110,12 @@ a { color: LinkText; } .katex-display { overflow-x: auto; overflow-y: hidden; pa
     border-radius: 6px;
     object-fit: contain;
     box-shadow: 0 1px 4px rgb(0 0 0 / 16%);
+    cursor: zoom-in;
+    transition: box-shadow 0.14s ease, filter 0.14s ease;
+}
+.ProseMirror .sticky-image img:hover {
+    box-shadow: 0 3px 12px rgb(0 0 0 / 26%);
+    filter: brightness(1.02);
 }
 .ProseMirror .sticky-image.ProseMirror-selectednode {
     outline: 2px solid var(--selection-background, Highlight);

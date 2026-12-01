@@ -69,6 +69,25 @@ final class ImageAttachmentStore {
         return directory.appendingPathComponent(filename, isDirectory: false)
     }
 
+    static func filename(fromAssetURL rawURL: String) -> String? {
+        guard let url = URL(string: rawURL),
+              url.scheme?.lowercased() == Self.scheme,
+              url.host?.lowercased() == Self.host else {
+            return nil
+        }
+        let filename = url.lastPathComponent
+        guard Self.isValidFilename(filename) else { return nil }
+        return filename
+    }
+
+    func assetExists(forAssetURL rawURL: String) -> Bool {
+        guard let filename = Self.filename(fromAssetURL: rawURL),
+              let url = fileURL(forFilename: filename) else {
+            return false
+        }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
     func loadAsset(named filename: String) -> (data: Data, mimeType: String)? {
         guard let mime = Self.mimeType(for: filename),
               let url = fileURL(forFilename: filename),
@@ -77,6 +96,14 @@ final class ImageAttachmentStore {
         }
         markSessionTouched(filename)
         return (data, mime)
+    }
+
+    func loadAsset(fromAssetURL rawURL: String) -> (data: Data, mimeType: String, filename: String)? {
+        guard let filename = Self.filename(fromAssetURL: rawURL),
+              let asset = loadAsset(named: filename) else {
+            return nil
+        }
+        return (asset.data, asset.mimeType, filename)
     }
 
     private func markSessionTouched(_ filename: String) {
@@ -166,8 +193,13 @@ final class ImageAttachmentStore {
     func saveImage(data: Data, preferPNG: Bool = true) -> String? {
         guard !data.isEmpty else { return nil }
 
-        // Preserve animated GIFs directly if within size budget.
+        // Preserve valid animated GIFs directly if within size budget.
         if isGIF(data), data.count <= Self.maxGifBytes {
+            guard let gifSource = CGImageSourceCreateWithData(data as CFData, nil),
+                  CGImageSourceGetCount(gifSource) > 0,
+                  CGImageSourceCreateImageAtIndex(gifSource, 0, nil) != nil else {
+                return nil
+            }
             return writeAsset(data: data, ext: "gif")
         }
 
